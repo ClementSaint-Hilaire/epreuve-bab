@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Noyau</title>
+<meta name="claude:search" content="Un escape game de piratage en dix portes : on descend de l'interface d'une page web jusqu'au binaire en résolvant des énigmes, sans aucune indication. Interface minimale, un seul champ par porte, un petit bouton d'aide en haut à droite. Jeu de type capture the flag, casse-tête de hacker, énigmes en cascade.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style id="lvs"></style>
+<style>
+:root{--bg:#f3f1ec;--ink:#1b1a18;--sans:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);transition:background-color 1.4s ease,color 1.4s ease;overflow:hidden;-webkit-font-smoothing:antialiased}
+body.mono{font-family:var(--mono)}
+::selection{background:var(--ink);color:var(--bg)}
+button{font:inherit;color:inherit;cursor:pointer}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#stage{position:fixed;inset:0;display:grid;place-items:center;padding:72px 20px;overflow:auto;transition:opacity .5s ease}
+#stage.out{opacity:0}
+.col{display:flex;flex-direction:column;align-items:center;gap:34px;width:min(460px,100%)}
+.f{width:min(300px,78vw);font:inherit;font-size:18px;text-align:center;color:inherit;background:transparent;border:0;border-bottom:1px solid color-mix(in srgb,currentColor 30%,transparent);padding:8px 4px;outline:none;border-radius:0;caret-color:currentColor;transition:border-color .2s}
+.f:focus{border-bottom-color:currentColor}
+.f::placeholder{color:currentColor;opacity:.3}
+.pair{display:flex;flex-direction:column;gap:18px;align-items:center}
+.no{animation:shake .38s}
+@keyframes shake{20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(2px)}}
+.ghost{position:fixed;right:9vw;bottom:15vh;margin:0;font-size:14px;color:var(--bg)}
+.porte{width:12px;height:12px;background:#2b3fd1}
+.blob{font:15px/1.7 var(--mono);text-align:center;word-break:break-all;margin:0;max-width:100%}
+.code{font:15px/1.85 var(--mono);margin:0;white-space:pre;text-align:left}
+.hex{font:15px/1.7 var(--mono);margin:0;white-space:pre;overflow-x:auto;max-width:100%}
+.bin{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 18px;font:15px/1.6 var(--mono);margin:0}
+.cur{font:30px/1 var(--mono);animation:blink 1.05s step-end infinite}
+.cur.hit{animation:none;opacity:1;text-shadow:0 0 14px currentColor}
+@keyframes blink{50%{opacity:0}}
+.ok{font:13px/1.4 var(--mono);opacity:.7;min-height:1.4em;margin:0}
+</style>
+<main id="stage"></main>
+
+<style>
+#aid{position:fixed;top:16px;right:16px;display:flex;align-items:center;gap:10px;z-index:5}
+#aid .tip{font-size:13px;opacity:0;transform:translateX(4px);transition:opacity .2s,transform .2s;pointer-events:none;white-space:nowrap}
+#aid:hover .tip,#aid:focus-within .tip{opacity:.6;transform:none}
+#help{position:relative;width:30px;height:30px;border-radius:50%;border:1px solid currentColor;background:transparent;font-size:14px;line-height:1;opacity:.4;padding:0;transition:opacity .2s}
+#help::before{content:"";position:absolute;inset:-8px}
+#help:hover,#help:focus-visible,#help[aria-expanded=true]{opacity:1}
+#help:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+#hint{position:fixed;top:58px;right:16px;width:min(300px,calc(100vw - 32px));margin:0;padding:14px 16px;font-size:14px;line-height:1.55;background:var(--ink);color:var(--bg);border-radius:6px;z-index:5}
+#depth{position:fixed;left:18px;bottom:14px;font:12px var(--mono);opacity:.28;z-index:5}
+body.final #aid,body.final #depth,body.intro #aid,body.intro #depth{display:none}
+</style>
+<div id="aid"><span class="tip">mode loser</span><button id="help" aria-label="mode loser" aria-expanded="false" aria-controls="hint">?</button></div>
+<p id="hint" hidden></p>
+<div id="depth"></div>
+
+<style>
+#lm{position:fixed;inset:0;z-index:8;display:grid;place-items:center;padding:20px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);overflow:auto}
+#lm[hidden]{display:none}
+.lp{width:min(640px,100%);background:var(--bg);color:var(--ink);border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;padding:30px 30px 24px;box-shadow:0 30px 70px -40px rgba(0,0,0,.6)}
+.lp h2{font:500 22px/1.2 var(--sans);margin:0 0 6px}
+.lp .sub{font-size:14px;opacity:.6;margin:0 0 22px}
+.ph{font:16px/1.75 var(--mono);margin:0 0 18px;user-select:none;-webkit-user-select:none;cursor:default}
+.ph span{opacity:.3}
+.ph .y{opacity:1}
+.ph .x{opacity:1;background:#c8321e;color:#fff;border-radius:2px}
+.ph .at{box-shadow:inset 2px 0 currentColor;opacity:.55}
+#lt{display:block;width:100%;min-height:96px;resize:none;font:16px/1.6 var(--mono);color:inherit;background:transparent;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:6px;padding:12px 14px;outline:none}
+#lt:focus{border-color:currentColor}
+.lf{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:14px;font:13px var(--mono)}
+#lc{opacity:.55}
+#lx{background:transparent;border:0;padding:10px 4px;min-height:44px;opacity:.6;font:13px var(--mono);text-decoration:underline;text-underline-offset:3px}
+#lx:hover,#lx:focus-visible{opacity:1}
+</style>
+<div id="lm" hidden>
+  <div class="lp" role="dialog" aria-modal="true" aria-labelledby="lh">
+    <h2 id="lh">Un indice, ça se mérite.</h2>
+    <p class="sub">Recopie cette phrase à la main, sans faute. Le copier-coller ne marche pas ici.</p>
+    <p class="ph" id="lph" aria-hidden="true"></p>
+    <textarea id="lt" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="recopie la phrase"></textarea>
+    <div class="lf"><span id="lc"></span><button id="lx">laisser tomber</button></div>
+  </div>
+</div>
+
+<style>
+#intro{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:var(--bg);z-index:10;transition:opacity .6s}
+#intro.out{opacity:0;pointer-events:none}
+.card{width:min(460px,100%);background:#fff;color:#1b1a18;border:1px solid #e3dfd6;border-radius:10px;padding:38px 34px 32px;box-shadow:0 30px 60px -40px rgba(30,25,15,.45)}
+.card h1{font-size:28px;line-height:1.12;font-weight:500;margin:0 0 20px;letter-spacing:-.01em}
+.card p{margin:0 0 14px}
+.card .small{font-size:13px;opacity:.55;margin:22px 0 0}
+.card button{margin-top:16px;background:#1b1a18;color:#f3f1ec;border:0;border-radius:6px;padding:12px 24px;min-height:44px;font-size:15px}
+.card button:focus-visible{outline:2px solid #1b1a18;outline-offset:3px}
+</style>
+<div id="intro" hidden>
+  <div class="card" role="dialog" aria-labelledby="ih">
+    <h1 id="ih">Bienvenue dans ton épreuve.</h1>
+    <p>Derrière cette page, il y a une machine. Pour l'atteindre, il va falloir descendre&nbsp;: dix portes, dix couches, depuis l'écran que tu regardes jusqu'aux 0 et aux 1 qui font tout tourner.</p>
+    <p>Personne ne t'expliquera rien. Certaines portes se forcent comme le font les vrais hackers, d'autres demandent surtout de l'astuce.</p>
+    <p>Si tu atteins le cœur de la machine, une belle récompense t'attend.</p>
+    <button id="go">Entrer</button>
+    <p class="small">Un ordinateur avec un clavier est vivement conseillé. Et si tu bloques vraiment, il existe bien un bouton… mais il porte un nom.</p>
+  </div>
+</div>
+
+<style>
+body.final .col{gap:26px;width:min(520px,100%);align-items:stretch}
+.fin h1{font:500 34px/1.08 var(--sans);margin:0;letter-spacing:-.015em}
+.fin p{margin:0;font-family:var(--sans)}
+.rw{display:flex;flex-direction:column;border-top:1px solid #0d0d0d}
+.rw button{display:flex;justify-content:space-between;align-items:baseline;gap:16px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #0d0d0d;padding:18px 6px;min-height:56px;font:400 19px/1.3 var(--sans);transition:background .15s,color .15s}
+.rw button span:last-child{font-family:var(--mono);font-size:15px}
+.rw button:hover{background:#f1f0ec}
+.rw button[aria-pressed=true]{background:#0d0d0d;color:#fff}
+.rw button:focus-visible{outline:2px solid #0d0d0d;outline-offset:2px}
+.val{align-self:flex-start;background:#0d0d0d;color:#fff;border:0;border-radius:6px;padding:13px 24px;min-height:46px;font:15px var(--sans)}
+.val:disabled{opacity:.2;cursor:default}
+.proof{font:500 clamp(34px,9vw,52px)/1 var(--mono);letter-spacing:.02em;margin:6px 0}
+.meta{font:14px/1.6 var(--mono);opacity:.6}
+</style>
+
+<script>
+{
+const P = ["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"];
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), hint = $('hint'), help = $('help'), depth = $('depth'), lvs = $('lvs');
+const enc = new TextEncoder(), dec = new TextDecoder();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[«»"“”]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function open(i, a) {
+  try {
+    const raw = Uint8Array.from(atob(P[i]), c => c.charCodeAt(0));
+    const h = await crypto.subtle.digest('SHA-256', enc.encode('noyau|' + i + '|' + a));
+    const k = await crypto.subtle.importKey('raw', h, 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, k, raw.slice(12));
+    return JSON.parse(dec.decode(pt));
+  } catch (e) { return null; }
+}
+
+const BG  = ['#f3f1ec','#e6e3dc','#d3cfc6','#b8b3a9','#8e897f','#5b5751','#3a3733','#252320','#151412','#060606'];
+const INK = ['#1b1a18','#1b1a18','#1b1a18','#141311','#0e0d0c','#f1efea','#ece9e3','#e6e3dc','#dedbd3','#d6d3cb'];
+
+const KEY = 'noyau.v1';
+const fresh = () => ({ lv: 0, A: [], loser: [], intro: true, t0: 0, t1: 0, choice: null });
+let S = fresh(), D = null, keyFn = null;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+window.claude?.hot?.snapshot?.(() => S);
+
+function paint(k) {
+  const r = document.documentElement.style, b = document.body;
+  if (k >= 10) { r.setProperty('--bg', '#ffffff'); r.setProperty('--ink', '#0d0d0d'); }
+  else { r.setProperty('--bg', BG[k]); r.setProperty('--ink', INK[k]); }
+  b.classList.toggle('mono', k >= 3 && k < 10);
+  b.classList.toggle('final', k >= 10);
+  depth.textContent = k < 10 ? '\u2212' + (k + 1) : '';
+}
+
+const field = (id = 'f', extra = '') => `<input class="f" id="${id}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="réponse" ${extra}>`;
+
+function shake(...els) {
+  els.forEach(el => { el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); });
+}
+
+function view(k, d) {
+  lvs.textContent = '';
+  keyFn = null;
+  let h = '';
+  switch (k) {
+    case 0: h = field() + `<p class="ghost">${esc(d.s)}</p>`; break;
+    case 1: h = field(); break;
+    case 2: h = `<div class="porte"></div>` + field(); lvs.textContent = `.porte{--cle:"${d.s}";}`; break;
+    case 3: h = field(); console.info('[auth] module chargé \u2014 mode debug actif'); break;
+    case 4: h = `<div class="pair">${field('u', 'placeholder="identifiant"')}${field('p', 'type="password" placeholder="mot de passe"')}</div><p class="ok" id="ok"></p>`; break;
+    case 5: h = `<p class="blob">${esc(d.s)}</p>` + field(); break;
+    case 6: h = `<span class="cur" id="cur" aria-hidden="true">\u258D</span>`; break;
+    case 7: h = `<pre class="code">${esc(d.c.join('\n'))}</pre>` + field(); break;
+    case 8: h = `<pre class="hex">${esc(d.x)}</pre>` + field(); break;
+    case 9: h = `<p class="bin">${d.b.map(x => `<span>${esc(x)}</span>`).join('')}</p>` + field(); break;
+  }
+  stage.innerHTML = `<div class="col">${h}</div>`;
+
+  if (k === 1) {
+    const f = $('f');
+    f.parentNode.insertBefore(document.createComment(' ' + d.s + ' '), f);
+  }
+
+  if (k === 4) {
+    const go = async () => {
+      const u = $('u').value, p = $('p').value;
+      if (!u && !p) return;
+      const q = `SELECT * FROM agents WHERE login = '${u}' AND mdp = '${p}';`;
+      const inj = s => /'\s*(or|\|\|)\s*('?)(\w+)\2\s*=\s*\2\3/i.test(s) || /'\s*or\s+true/i.test(s) || /'\s*(--|#|\/\*)/.test(s);
+      if (inj(u) || inj(p)) {
+        console.log(q + '\n\u2192 1 ligne : admin');
+        $('ok').textContent = '1 ligne trouvée. bienvenue, admin.';
+        await sleep(1100);
+        pass(k, d.n);
+      } else {
+        console.log(q + '\n\u2192 0 ligne');
+        shake($('u'), $('p'));
+      }
+    };
+    ['u', 'p'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }));
+    $('u').focus();
+    return;
+  }
+
+  if (k === 6) {
+    const seq = ['arrowup','arrowup','arrowdown','arrowdown','arrowleft','arrowright','arrowleft','arrowright','b','a'];
+    let pos = 0, busy = false;
+    const cur = $('cur');
+    keyFn = e => {
+      if (busy || e.metaKey || e.ctrlKey || e.altKey) return;
+      const kk = (e.key || '').toLowerCase();
+      if (kk.startsWith('arrow')) e.preventDefault();
+      if (kk === seq[pos]) {
+        pos++;
+        cur.classList.add('hit'); setTimeout(() => cur.classList.remove('hit'), 140);
+        if (pos === seq.length) { busy = true; pass(k, d.n); }
+      } else {
+        pos = kk === seq[0] ? 1 : 0;
+      }
+    };
+    return;
+  }
+
+  const f = $('f');
+  f.addEventListener('keydown', async e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = f.value, a = norm(v);
+    if (!a) return;
+    const nd = await open(k + 1, a);
+    if (nd) return advance(k, a, nd);
+    if (k === 3) console.warn(`[auth] porte 4 : "${v}" refusé. valeur attendue : "${d.s}"`);
+    shake(f);
+    f.select();
+  });
+  if (k !== 0) f.focus();
+}
+
+async function pass(k, a) {
+  const nd = await open(k + 1, a);
+  if (nd) advance(k, a, nd);
+}
+
+async function advance(k, a, nd) {
+  S.A[k] = a;
+  S.lv = k + 1;
+  if (S.lv === 10) S.t1 = Date.now();
+  save();
+  closeHint();
+  stage.classList.add('out');
+  await sleep(520);
+  show(S.lv, nd);
+  stage.classList.remove('out');
+}
+
+function show(k, d) {
+  D = d;
+  paint(k);
+  if (k >= 10) final(d); else view(k, d);
+}
+
+const lm = $('lm'), lt = $('lt'), lph = $('lph'), lc = $('lc');
+document.addEventListener('keydown', e => { if (keyFn && lm.hidden) keyFn(e); });
+
+const PHRASE = "Moi, loser de premier ordre, je reconnais humblement que cette machine est plus maligne que moi. Je renonce à ma fierté de hacker, je promets de ne jamais me vanter d'avoir passé cette porte, et je supplie poliment qu'on me donne un indice, parce que là, je sèche complètement.";
+const PCH = Array.from(PHRASE);
+const nc = c => (c.normalize('NFD')[0] || '').toLowerCase().replace(/[’`´]/, "'");
+const PN = PCH.map(nc);
+let prev = '', warnT = 0;
+
+function drawPhrase() {
+  const t = Array.from(lt.value.normalize('NFC'));
+  let ok = 0;
+  while (ok < t.length && ok < PN.length && nc(t[ok]) === PN[ok]) ok++;
+  lph.innerHTML = PCH.map((c, i) => `<span class="${i < ok ? 'y' : i < t.length ? 'x' : i === t.length ? 'at' : ''}">${esc(c)}</span>`).join('');
+  if (!warnT) lc.textContent = ok + ' / ' + PCH.length;
+  return ok === PCH.length && t.length === PCH.length;
+}
+
+function warn(msg) {
+  clearTimeout(warnT);
+  lc.textContent = msg;
+  shake(lt);
+  warnT = setTimeout(() => { warnT = 0; drawPhrase(); }, 1600);
+}
+
+function openLoser() {
+  lt.value = prev = '';
+  warnT = 0;
+  drawPhrase();
+  lm.hidden = false;
+  help.setAttribute('aria-expanded', 'true');
+  setTimeout(() => lt.focus(), 30);
+}
+function closeLoser() {
+  lm.hidden = true;
+  help.setAttribute('aria-expanded', 'false');
+  help.focus();
+}
+
+['paste', 'drop', 'dragover', 'cut'].forEach(ev => lt.addEventListener(ev, e => { e.preventDefault(); if (ev !== 'dragover') warn('copier-coller interdit. à la main.'); }));
+lt.addEventListener('beforeinput', e => {
+  if (/^insertFrom|^insertReplacementText|^insertTranspose/.test(e.inputType || '')) { e.preventDefault(); warn('copier-coller interdit. à la main.'); }
+});
+lt.addEventListener('input', () => {
+  const v = lt.value;
+  if (Array.from(v).length - Array.from(prev).length > 2) { lt.value = prev; warn('copier-coller interdit. à la main.'); return; }
+  prev = v;
+  if (drawPhrase()) {
+    if (!S.loser.includes(S.lv)) { S.loser.push(S.lv); save(); }
+    lm.hidden = true;
+    showHint();
+  }
+});
+$('lx').addEventListener('click', closeLoser);
+lm.addEventListener('click', e => { if (e.target === lm) closeLoser(); });
+
+function showHint() {
+  if (!D || !D.h) return;
+  hint.textContent = D.h;
+  hint.hidden = false;
+  help.setAttribute('aria-expanded', 'true');
+}
+function closeHint() { hint.hidden = true; lm.hidden = true; help.setAttribute('aria-expanded', 'false'); }
+help.addEventListener('click', () => {
+  if (!hint.hidden) return closeHint();
+  if (!D || !D.h) return;
+  if (S.loser.includes(S.lv)) showHint(); else openLoser();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!lm.hidden) closeLoser(); else closeHint(); } });
+
+function dur(ms) {
+  const m = Math.max(1, Math.round(ms / 60000));
+  if (m < 60) return m + ' min';
+  const h = Math.floor(m / 60), r = m % 60;
+  return h + ' h' + (r ? ' ' + String(r).padStart(2, '0') : '');
+}
+
+async function proof() {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('preuve|' + S.A.join('|') + '|' + S.choice)));
+  const x = [...h.slice(0, 4)].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return x.slice(0, 4) + '-' + x.slice(4);
+}
+
+async function final(d) {
+  keyFn = null;
+  lvs.textContent = '';
+  if (S.choice) {
+    const r = d.r.find(x => x.id === S.choice);
+    const code = await proof();
+    const l = S.loser.length;
+    stage.innerHTML = `<div class="col fin">
+      <h1>C'est noté.</h1>
+      <p>${esc(r ? r.l : '')} \u00b7 ${esc(d.v)}</p>
+      <div><p class="meta">code de preuve</p><p class="proof">${code}</p></div>
+      <p class="meta">temps : ${S.t0 && S.t1 ? dur(S.t1 - S.t0) : '\u2014'}<br>mode loser : ${l ? 'utilisé ' + l + ' fois' : 'jamais utilisé'}</p>
+      <p>${esc(d.ok)}</p>
+    </div>`;
+    return;
+  }
+  stage.innerHTML = `<div class="col fin">
+    <h1>${esc(d.t)}</h1>
+    <p>${esc(d.p)}</p>
+    <div class="rw" role="group" aria-label="récompenses">${d.r.map(x => `<button data-id="${esc(x.id)}" aria-pressed="false"><span>${esc(x.l)}</span><span>${esc(d.v)}</span></button>`).join('')}</div>
+    <button class="val" id="val" disabled>Valider ce choix</button>
+  </div>`;
+  let pick = null;
+  stage.querySelectorAll('.rw button').forEach(b => b.addEventListener('click', () => {
+    pick = b.dataset.id;
+    stage.querySelectorAll('.rw button').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+    $('val').disabled = false;
+  }));
+  $('val').addEventListener('click', async () => {
+    if (!pick) return;
+    S.choice = pick;
+    save();
+    stage.classList.add('out');
+    await sleep(450);
+    await final(d);
+    stage.classList.remove('out');
+  });
+}
+
+const focusSafe = el => { try { el && el.focus(); } catch (e) {} };
+
+$('go').addEventListener('click', () => {
+  S.intro = false;
+  if (!S.t0) S.t0 = Date.now();
+  save();
+  $('intro').classList.add('out');
+  document.body.classList.remove('intro');
+  setTimeout(() => { $('intro').hidden = true; $('intro').classList.remove('out'); focusSafe($('f') || $('u')); }, 600);
+});
+
+let booted = false;
+async function boot(hot) {
+  if (booted) return;
+  booted = true;
+  if (location.hash === '#reset') { try { localStorage.removeItem(KEY); } catch (e) {} }
+  else {
+    const saved = (hot && typeof hot.lv === 'number') ? hot : load();
+    if (saved && typeof saved.lv === 'number') S = Object.assign(fresh(), saved);
+  }
+  let d = null;
+  if (S.lv > 0 && S.lv <= 10) d = await open(S.lv, S.A[S.lv - 1]);
+  if (!d) { const keep = S.intro; S = fresh(); S.intro = keep; d = await open(0, ''); }
+  show(S.lv, d);
+  if (S.intro) {
+    document.body.classList.add('intro');
+    $('intro').hidden = false;
+    focusSafe($('go'));
+  } else {
+    $('intro').hidden = true;
+    document.body.classList.remove('intro');
+  }
+}
+
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? null);
+setTimeout(() => boot(null), 1500);
+}
+</script>
+</body>
+</html>
